@@ -29,7 +29,7 @@ async def reset_db() -> None:
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     asyncio.run(reset_db())
-    with TestClient(app) as test_client:
+    with TestClient(app, headers={"X-API-Key": "test-key-000000000000"}) as test_client:
         yield test_client
     app.dependency_overrides.clear()
 
@@ -103,3 +103,22 @@ def test_out_of_range_input_is_rejected(client: TestClient, path: str) -> None:
 def test_nul_byte_is_rejected(client: TestClient) -> None:
     response = client.post("/expenses", json={**EXPENSE, "description": "a\x00b"})
     assert response.status_code == 422
+
+
+def test_users_cannot_see_each_others_expenses(client: TestClient) -> None:
+    client.post("/expenses", json=EXPENSE)
+    other = {"X-API-Key": "another-key-111111111111"}
+    assert client.get("/expenses", headers=other).json() == []
+    assert client.get("/expenses/1", headers=other).status_code == 404
+    assert client.put("/expenses/1", headers=other, json=EXPENSE).status_code == 404
+    assert client.delete("/expenses/1", headers=other).status_code == 404
+    assert client.get("/expenses/1").status_code == 200
+
+
+def test_key_is_required(client: TestClient) -> None:
+    assert client.get("/expenses", headers={"X-API-Key": ""}).status_code == 401
+    assert client.get("/expenses", headers={"X-API-Key": "short"}).status_code == 401
+
+
+def test_home_page(client: TestClient) -> None:
+    assert "Expense Tracker" in client.get("/").text

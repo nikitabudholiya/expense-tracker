@@ -9,7 +9,7 @@ Currency conversion uses the free Frankfurter API.
 
     docker compose up --build
 
-Open http://localhost:8000/docs
+Open http://localhost:8000 for the web page, or http://localhost:8000/docs for the API.
 
 ## Test and check
 
@@ -31,6 +31,7 @@ See `.env.example`. Variables: `DATABASE_URL`, `EXCHANGE_API_URL`,
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | / | web page |
 | GET | /health | app and database check |
 | POST | /expenses | create |
 | GET | /expenses?category=&limit=&offset= | list |
@@ -39,9 +40,16 @@ See `.env.example`. Variables: `DATABASE_URL`, `EXCHANGE_API_URL`,
 | DELETE | /expenses/{id} | delete |
 | GET | /expenses/{id}/convert?to=INR | convert amount |
 
+## Privacy
+
+Every `/expenses` call needs an `X-API-Key` header: private random text, 16+ characters.
+You only see expenses created with your key. The web page generates one and keeps it in
+your browser. In `/docs`, click **Authorize**.
+
 ## Example
 
     curl -X POST http://localhost:8000/expenses \
+      -H "X-API-Key: my-private-key-123456" \
       -H "Content-Type: application/json" \
       -d '{"description":"Lunch","category":"food","amount":"10","currency":"USD","spent_on":"2026-12-23"}'
 
@@ -49,6 +57,7 @@ See `.env.example`. Variables: `DATABASE_URL`, `EXCHANGE_API_URL`,
 
 | Status | Meaning |
 |---|---|
+| 401 | missing or short API key |
 | 404 | expense not found |
 | 422 | invalid input or unsupported currency |
 | 500 | unexpected server error |
@@ -58,4 +67,5 @@ See `.env.example`. Variables: `DATABASE_URL`, `EXCHANGE_API_URL`,
 
 ## Known limits
 
-No authentication (anyone with the URL can edit data) and no schema migrations.
+No accounts or password recovery: clearing browser data loses your key. No rate limiting
+and no migration tool.

@@ -14,6 +14,8 @@ class Expense(Base):
     __tablename__ = "expenses"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # SHA-256 of the visitor's private key. Rows are only visible to that key.
+    owner: Mapped[str] = mapped_column(String(64), index=True, server_default="")
     description: Mapped[str] = mapped_column(String(200))
     category: Mapped[str] = mapped_column(String(50), index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))  # never float for money

@@ -1,15 +1,18 @@
 """The API: routes and error handling."""
+import hashlib
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path as FilePath
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
-from fastapi.responses import JSONResponse
-from sqlalchemy import select, text
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response, Security
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import APIKeyHeader
+from sqlalchemy import Connection, inspect, select, text
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,10 +27,18 @@ logging.basicConfig(level=settings.log_level, format=LOG_FORMAT)
 logger = logging.getLogger("app")
 
 
+def add_owner_column(conn: Connection) -> None:
+    """create_all never alters an existing table, so upgrade older databases here."""
+    if "owner" not in {column["name"] for column in inspect(conn).get_columns("expenses")}:
+        conn.execute(text("ALTER TABLE expenses ADD COLUMN owner VARCHAR(64) NOT NULL DEFAULT ''"))
+        conn.execute(text("CREATE INDEX ix_expenses_owner ON expenses (owner)"))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(add_owner_column)
     logger.info("Database ready")
     yield
     await engine.dispose()
@@ -62,20 +73,38 @@ async def rate_error_handler(_: Request, exc: RateError) -> JSONResponse:
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
+api_key = APIKeyHeader(name="X-API-Key", description="Any private random text, 16+ characters")
+
+
+def current_owner(key: Annotated[str, Security(api_key)]) -> str:
+    if not 16 <= len(key) <= 128:
+        raise HTTPException(401, "X-API-Key must be 16 to 128 characters")
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+Owner = Annotated[str, Depends(current_owner)]
+
+
 # Largest value a PostgreSQL INTEGER column can hold.
 MAX_INT = 2**31 - 1
 
 
 async def find_expense(
-    expense_id: Annotated[int, Path(ge=1, le=MAX_INT)], session: Session
+    expense_id: Annotated[int, Path(ge=1, le=MAX_INT)], session: Session, owner: Owner
 ) -> Expense:
     expense = await session.get(Expense, expense_id)
-    if expense is None:
+    # Someone else's expense looks the same as a missing one.
+    if expense is None or expense.owner != owner:
         raise HTTPException(404, "Expense not found")
     return expense
 
 
 Found = Annotated[Expense, Depends(find_expense)]
+
+
+@app.get("/", include_in_schema=False)
+async def home() -> FileResponse:
+    return FileResponse(FilePath(__file__).parent / "static" / "index.html")
 
 
 @app.get("/health")
@@ -85,8 +114,8 @@ async def health(session: Session) -> dict[str, str]:
 
 
 @app.post("/expenses", response_model=ExpenseOut, status_code=201)
-async def create_expense(data: ExpenseIn, session: Session) -> Expense:
-    expense = Expense(**data.model_dump())
+async def create_expense(data: ExpenseIn, session: Session, owner: Owner) -> Expense:
+    expense = Expense(**data.model_dump(), owner=owner)
     session.add(expense)
     await session.commit()
     await session.refresh(expense)
@@ -97,11 +126,18 @@ async def create_expense(data: ExpenseIn, session: Session) -> Expense:
 @app.get("/expenses", response_model=list[ExpenseOut])
 async def list_expenses(
     session: Session,
+    owner: Owner,
     category: Annotated[str | None, Query(max_length=50, pattern=r"^[^\x00]*$")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=MAX_INT)] = 0,
 ) -> list[Expense]:
-    query = select(Expense).order_by(Expense.id).limit(limit).offset(offset)
+    query = (
+        select(Expense)
+        .where(Expense.owner == owner)
+        .order_by(Expense.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     if category:
         query = query.where(Expense.category == category)
     return list((await session.scalars(query)).all())
