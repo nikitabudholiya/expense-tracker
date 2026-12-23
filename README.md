@@ -5,7 +5,8 @@ Currency conversion uses the free Frankfurter API.
 
 **[Live demo](https://expense-tracker-l54k.onrender.com)** · **[API docs](https://expense-tracker-l54k.onrender.com/docs)** (first load can take a minute)
 
-![Screenshot](docs/screenshot.png)
+![Screenshot]<img width="1455" height="766" alt="Screenshot 2026-12-23 at 1 47 08 PM" src="https://github.com/user-attachments/assets/898f7efd-05ce-402c-83e0-fb966b2b2a62" />
+
 
 FastAPI · PostgreSQL · Docker · 17 tests · built with a coding agent ([where it went wrong](AI_FAILURE.md))
 
