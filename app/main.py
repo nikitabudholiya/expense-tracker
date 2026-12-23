@@ -7,10 +7,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -46,7 +46,7 @@ async def log_requests(
     start = time.perf_counter()
     try:
         response = await call_next(request)
-    except (SQLAlchemyError, OSError):
+    except (OperationalError, InterfaceError, OSError):
         logger.exception("Database error on %s %s", request.method, request.url.path)
         response = JSONResponse({"detail": "Database unavailable"}, status_code=503)
     except Exception:
@@ -62,7 +62,13 @@ async def rate_error_handler(_: Request, exc: RateError) -> JSONResponse:
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
-async def find_expense(expense_id: int, session: Session) -> Expense:
+# Largest value a PostgreSQL INTEGER column can hold.
+MAX_INT = 2**31 - 1
+
+
+async def find_expense(
+    expense_id: Annotated[int, Path(ge=1, le=MAX_INT)], session: Session
+) -> Expense:
     expense = await session.get(Expense, expense_id)
     if expense is None:
         raise HTTPException(404, "Expense not found")
@@ -91,9 +97,9 @@ async def create_expense(data: ExpenseIn, session: Session) -> Expense:
 @app.get("/expenses", response_model=list[ExpenseOut])
 async def list_expenses(
     session: Session,
-    category: str | None = None,
+    category: Annotated[str | None, Query(max_length=50, pattern=r"^[^\x00]*$")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_INT)] = 0,
 ) -> list[Expense]:
     query = select(Expense).order_by(Expense.id).limit(limit).offset(offset)
     if category:

@@ -90,3 +90,16 @@ def test_exchange_failures(client: TestClient, handler, expected: int) -> None: 
     fake_rates(handler)
     client.post("/expenses", json=EXPENSE)
     assert client.get("/expenses/1/convert?to=INR").status_code == expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/expenses/99999999999", "/expenses?offset=99999999999999999999", "/expenses?category=%00"],
+)
+def test_out_of_range_input_is_rejected(client: TestClient, path: str) -> None:
+    assert client.get(path).status_code == 422
+
+
+def test_nul_byte_is_rejected(client: TestClient) -> None:
+    response = client.post("/expenses", json={**EXPENSE, "description": "a\x00b"})
+    assert response.status_code == 422

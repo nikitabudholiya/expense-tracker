@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Currency = Annotated[str, StringConstraints(to_upper=True, pattern=r"^[A-Za-z]{3}$")]
 
@@ -16,6 +16,14 @@ class ExpenseIn(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     currency: Currency
     spent_on: date
+
+    @field_validator("description", "category")
+    @classmethod
+    def no_nul_bytes(cls, value: str) -> str:
+        # PostgreSQL text columns cannot store \x00 (SQLite can, so tests missed it).
+        if "\x00" in value:
+            raise ValueError("must not contain NUL characters")
+        return value
 
 
 class ExpenseOut(ExpenseIn):
