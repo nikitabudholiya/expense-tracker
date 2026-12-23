@@ -3,7 +3,11 @@
 A small REST service with no AI dependency: FastAPI, PostgreSQL, Docker.
 Currency conversion uses the free Frankfurter API.
 
-**Live URL:** _add after deploying_
+**[Live demo](https://expense-tracker-l54k.onrender.com)** · **[API docs](https://expense-tracker-l54k.onrender.com/docs)** (first load can take a minute)
+
+![Screenshot](docs/screenshot.png)
+
+FastAPI · PostgreSQL · Docker · 17 tests · built with a coding agent ([where it went wrong](AI_FAILURE.md))
 
 ## Run with Docker
 
